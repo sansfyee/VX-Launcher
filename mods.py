@@ -155,11 +155,16 @@ class Store:
             if path not in used:
                 path.unlink(missing_ok=True)
 
-    def local(self, path):
+    def local(self, path, *, upgrade_bridge=False):
         rows = self.items()
         try:
             with path.open("rb") as fp:
                 row = self.add(iter(lambda: fp.read(262144), b""))
+            bridge_key = "local-vx_achievement_bridge"
+            if upgrade_bridge and row["mod"] == "vx_achievement_bridge" and bridge_key in rows:
+                previous = rows.pop(bridge_key)
+                row["enabled"] = previous["enabled"]
+                row["requires"] = previous["requires"]
             if overlaps(rows, row):
                 raise ValueError("Ez a mod már telepítve van.")
             rows["local-" + row["mod"]] = row

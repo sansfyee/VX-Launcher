@@ -1,0 +1,5 @@
+{
+  "required": true, "minVersion": "0.8", "package": "vx.bridge.mixin",
+  "compatibilityLevel": "JAVA_17", "client": ["Updates", "PacketView", "ProgressView"],
+  "injectors": {"defaultRequire": 1}
+}

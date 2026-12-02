@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1, "id": "vx_achievement_bridge", "version": "1.1.0",
+  "name": "VX Achievement Bridge", "environment": "client",
+  "description": "A teljesített teljesítményazonosítók helyi átadása a VX Launchernek.",
+  "mixins": ["vx-bridge.mixins.json"],
+  "depends": {"fabricloader": ">=0.15.0", "minecraft": "=1.20.1", "java": ">=17"}
+}

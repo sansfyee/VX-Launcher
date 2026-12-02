@@ -40,6 +40,8 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
 )
 
+from themes import THEMES, SIGILS, stylesheet
+from vx_panel import VXPanel
 from version import VERSION
 from mc_manager import Catalog, Game, ram_limit
 from mod_panel import ModPanel
@@ -104,6 +106,9 @@ def pixel_icon(pattern, color, scale=3):
 
 
 ICONS = {
+    "Teljesítmények": ("0111110","1101011","1101011","0111110","0011100","0001000","0111110"),
+    "Jutalmak": ("0100010","0010100","1111111","1001001","1111111","1001001","1111111"),
+    "Profil": ("0011100","0111110","0111110","0011100","0000000","0111110","1111111"),
     "Modok": ("0011100","0111110","1100011","1011101","1001001","0101010","0011100"),
     "Játék": (
         "0100000",
@@ -156,6 +161,7 @@ ICONS = {
 class GameBanner(QFrame):
     def __init__(self):
         super().__init__()
+        self.theme = None
         self.setFixedHeight(124)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 12, 0, 12)
@@ -170,17 +176,38 @@ class GameBanner(QFrame):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         gradient = QLinearGradient(0, 0, self.width(), self.height())
-        gradient.setColorAt(0, QColor("#172d35"))
-        gradient.setColorAt(1, QColor("#205d53"))
+        colors = THEMES.get(self.theme)
+        gradient.setColorAt(0, QColor(colors[5] if colors else "#172d35"))
+        gradient.setColorAt(1, QColor(colors[4] if colors else "#205d53"))
         painter.setBrush(gradient)
         painter.drawRoundedRect(self.rect().toRectF(), 10, 10)
+        if self.theme in SIGILS:
+            # A minták kizárólag a fejléc jobb oldalán rajzolódnak ki.
+            right = self.width()
+            if self.theme == "nether":
+                for offset, height in ((222, 21), (210, 34), (172, 14), (48, 26), (31, 40)):
+                    painter.fillRect(right-offset, 115-height, 12, height, QColor("#44262e"))
+                for x, y in ((207, 48), (181, 73), (150, 39), (48, 55), (35, 29)):
+                    painter.fillRect(right-x, y, 3, 5, QColor("#ff965b"))
+                inks = {"s": "#392d42", "a": "#aa55ca", "b": "#72328f", "c": "#de92ee"}
+            else:
+                for x, y in ((220, 36), (195, 72), (162, 28), (57, 57), (29, 34)):
+                    painter.fillRect(right-x, y, 3, 3, QColor("#d8c0eb"))
+                inks = {"s": "#544360", "a": "#dbd4a2", "b": "#9e87bc", "c": "#e6b9ff"}
+            for y, line in enumerate(SIGILS[self.theme]):
+                for x, pixel in enumerate(line):
+                    if pixel in inks:
+                        painter.fillRect(right-150 + 6*x, 22 + 6*y, 6, 6, QColor(inks[pixel]))
+            painter.end()
+            return
         # Izometrikus blokkok, a jobb szélhez igazítva.
         for col, level in ((-1, 0), (0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (1, 2)):
             x, y = self.width() - 103 + col * 28, 89 + col * 5 - level * 24
+            light, middle, dark = colors[2:5] if colors else ("#72ddb8", "#3c9c85", "#287564")
             for color, pts in (
-                ("#72ddb8", [(0, -12), (24, 0), (0, 12), (-24, 0)]),
-                ("#3c9c85", [(-24, 0), (0, 12), (0, 34), (-24, 22)]),
-                ("#287564", [(0, 12), (24, 0), (24, 22), (0, 34)]),
+                (light, [(0, -12), (24, 0), (0, 12), (-24, 0)]),
+                (middle, [(-24, 0), (0, 12), (0, 34), (-24, 22)]),
+                (dark, [(0, 12), (24, 0), (24, 22), (0, 34)]),
             ):
                 painter.setBrush(QColor(color))
                 painter.drawPolygon(
@@ -263,7 +290,8 @@ class Window(QMainWindow):
         self.tabs.currentChanged.connect(self.sync_menu)
         outer.addWidget(self.tabs, 1)
         game = self.page("Játék")
-        game.addWidget(GameBanner())
+        self.banner = GameBanner()
+        game.addWidget(self.banner)
         profile_card = card(game)
         self.profiles = QComboBox()
         self.add = button("Új profil", self.new_profile)
@@ -340,6 +368,7 @@ class Window(QMainWindow):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         stats.addWidget(self.table)
 
+        self.vx = VXPanel(self)
         self.rail.addStretch()
         settings = self.page("Beállítások")
         form = QFormLayout()
@@ -422,8 +451,20 @@ class Window(QMainWindow):
         layout.setSpacing(10)
         return layout
 
+    def apply_theme(self, theme):
+        if self.banner.theme == theme:
+            return
+        self.banner.theme = theme
+        self.banner.update()
+        QApplication.instance().setStyleSheet(stylesheet(STYLE, theme))
+        accent = THEMES[theme][1] if theme in THEMES else "#81d8c2"
+        for nav in self.navigation.buttons():
+            nav.setIcon(pixel_icon(ICONS[nav.accessibleName()], accent))
+
     def sync_menu(self, index):
         nav = self.navigation.button(index)
+        if hasattr(self, "vx"):
+            self.vx.update_bridge()
         nav.setChecked(True)
         self.heading.setText(nav.accessibleName())
 
@@ -477,6 +518,7 @@ class Window(QMainWindow):
         else:
             self.portrait.setText("Nincs kiválasztott skin.")
         self.refresh_stats()
+        self.vx.changed()
         self.update_buttons()
 
     def new_profile(self):
@@ -499,7 +541,7 @@ class Window(QMainWindow):
             QMessageBox.question(
                 self,
                 "Profil törlése",
-                f"Törlöd {p['name']} profilját, skinjét és játékidejét? A világmentések megmaradnak.",
+                f"Törlöd {p['name']} profilját, skinjét, játékidejét és VX-haladását? A világmentések megmaradnak.",
             )
             == QMessageBox.StandardButton.Yes
         ):
@@ -593,6 +635,7 @@ class Window(QMainWindow):
         self.mods.allow_changes = self.catalog is None
         self.mods.bind(self.root / "profiles" / p["id"] if p else None, p["name"] if p else "", self.versions.currentData(), self.loader.currentData())
         self.mods.controls()
+        self.vx.update_bridge()
         if self.worker is None and self.mods.needs_search and self.mods.isVisible():
             QTimer.singleShot(0, self.mods.load_if_visible)
         self.play.setEnabled(ready)
@@ -626,6 +669,7 @@ class Window(QMainWindow):
             dict(self.prefs),
             self.online,
             launch,
+            scanner=self.vx.scanner,
         )
         self.worker.log.connect(self.append_log)
         self.worker.status.connect(self.notice.setText)
@@ -677,6 +721,8 @@ class Window(QMainWindow):
         self.console.setTextCursor(cursor)
 
     def playing(self):
+        self.vx.timer.start()
+        self.vx.sync()
         self.notice.setText("A Minecraft fut.")
         self.refresh_stats()
         behavior = int(self.worker.settings["behavior"])
@@ -703,6 +749,8 @@ class Window(QMainWindow):
         self.tabs.setCurrentWidget(self.log_page)
 
     def done(self):
+        self.vx.sync()
+        self.vx.timer.stop()
         self.worker.deleteLater()
         self.worker = None
         if self.progress.maximum() == 0:
@@ -711,7 +759,7 @@ class Window(QMainWindow):
         self.refresh_stats()
 
     def closeEvent(self, event):
-        if self.worker or self.catalog or self.mods.task:
+        if self.worker or self.catalog or self.mods.task or self.vx.task:
             self.notice.setText(
                 "Bezárás előtt várd meg a művelet végét, vagy lépj ki a játékból."
             )

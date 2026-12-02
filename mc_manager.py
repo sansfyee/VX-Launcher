@@ -22,7 +22,8 @@ from PyQt6.QtCore import QThread, pyqtSignal
 
 from minecraft_launcher_lib.mod_loader import get_mod_loader
 from database import running_process
-from mods import Store
+from mods import Store, atomic_write
+from achievements import Scanner, snapshot
 from skin_manager import activate
 
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
@@ -363,8 +364,9 @@ class Game(Worker):
     ended = pyqtSignal(int)
     installed = pyqtSignal(str)
 
-    def __init__(self, root, db, entry, profile, settings, online, launch):
+    def __init__(self, root, db, entry, profile, settings, online, launch, scanner=None):
         super().__init__()
+        self.scanner = scanner or Scanner(root, db)
         self.root, self.db, self.entry = root, db, entry
         self.profile, self.settings = profile, settings
         self.online, self.launch = online, launch
@@ -433,7 +435,28 @@ class Game(Worker):
             resolutionHeight=str(opts["height"]),
             jvmArguments=[f"-Xms{min(512, ram)}M", f"-Xmx{ram}M"],
         )
+        # Indítás előtt importáljuk a régi világokat, így a játék közbeni üzenetek
+        # csak az ezután megszerzett teljesítményeket jelzik.
+        try:
+            self.scanner.scan(profile["id"])
+        except (OSError, ValueError) as exc:
+            self.log.emit(f"VX-szinkronizálás: {exc}")
+        self.native_toasts = False
         if active_mods:
+            if version == "1.20.1":
+                outbox = game / "vx-bridge"
+                options["jvmArguments"].append("-Dvx.achievement.outbox=" + str(outbox))
+                bridge = store.items().get("local-vx_achievement_bridge", {})
+                if bridge.get("enabled") and bridge.get("version") == "1.1.0":
+                    rows, _, _ = snapshot(self.db, profile["id"])
+                    available = {r[0]: [r[1] or r[0], r[5]] for r in rows if r[5] and not r[6]}
+                    try:
+                        atomic_write(outbox / "jutalmak.json", json.dumps(available, ensure_ascii=False))
+                        self.native_toasts = True
+                    except OSError as exc:
+                        self.log.emit(f"VX-értesítések: {exc}")
+                    if self.native_toasts:
+                        options["jvmArguments"].append("-Dvx.achievement.toasts=true")
             options["jvmArguments"].append("-Dfabric.addMods=@" + str(active_mods))
         args = command.get_minecraft_command(target, str(self.root), options)
         # A 8.0-s könyvtár ezt a két opcionális fiókmezőt literálisan hagyja.

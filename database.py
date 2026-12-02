@@ -35,6 +35,19 @@ class Database:
                     version TEXT NOT NULL, started TEXT NOT NULL,
                     duration_ns INTEGER NOT NULL DEFAULT 0);
                 CREATE INDEX IF NOT EXISTS by_profile ON sessions(profile, version);
+                CREATE TABLE IF NOT EXISTS vx_catalog(
+                    id TEXT PRIMARY KEY, original TEXT, title TEXT, description TEXT,
+                    frame TEXT, hidden INTEGER, xp INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS vx_earned(
+                    profile TEXT REFERENCES profiles(id) ON DELETE CASCADE,
+                    id TEXT NOT NULL, xp INTEGER NOT NULL DEFAULT 0,
+                    earned TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(profile,id));
+                CREATE TABLE IF NOT EXISTS vx_equipped(
+                    profile TEXT REFERENCES profiles(id) ON DELETE CASCADE,
+                    slot TEXT, reward TEXT, PRIMARY KEY(profile,slot));
+                CREATE TABLE IF NOT EXISTS vx_folders(
+                    profile TEXT REFERENCES profiles(id) ON DELETE CASCADE,
+                    path TEXT, PRIMARY KEY(profile,path));
                 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             """)
 
